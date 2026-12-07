@@ -483,6 +483,11 @@ def fetch_questions(
         rq = from_metaculus_question(q)
         if rq is None:
             qj = q.api_json.get("question", {}) if isinstance(q.api_json, dict) else {}
+            if not out and os.getenv("BACKTEST_DEBUG"):
+                skip = {"description", "resolution_criteria", "fine_print", "aggregations", "my_forecasts"}
+                post = {k: v for k, v in (q.api_json or {}).items() if k not in ("question", "projects")}
+                logger.info("DEBUG post: " + json.dumps(post, default=str)[:3000])
+                logger.info("DEBUG question: " + json.dumps({k: v for k, v in qj.items() if k not in skip}, default=str)[:3000])
             logger.info(
                 f"Descarto {q.page_url}: tipo={type(q).__name__} estado={q.state} "
                 f"resolución={q.resolution_string!r} abre={q.open_time} "
