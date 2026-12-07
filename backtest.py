@@ -461,7 +461,6 @@ def fetch_questions(
         num_forecasters_gte=min_forecasters or None,
         allowed_tournaments=[tournament] if tournament else None,
         group_question_mode="exclude",
-        includes_bots_in_aggregates=False if os.getenv("BACKTEST_SIN_BOTS") else None,
         order_by="-open_time",
     )
     raw = asyncio.run(
@@ -471,10 +470,11 @@ def fetch_questions(
     )
     client = MetaculusClient()
     out: list[ResolvedQuestion] = []
+    hidden = 0
     for q in raw:
         if len(out) >= n:
             break
-        if not q.resolution_string:
+        if not q.resolution_string and hidden < 3 + len(out):
             # La lista de la API a veces no trae el resultado: lo pedimos a la
             # página de la pregunta (también trae el historial de la comunidad).
             try:
@@ -484,11 +484,8 @@ def fetch_questions(
         rq = from_metaculus_question(q)
         if rq is None:
             qj = q.api_json.get("question", {}) if isinstance(q.api_json, dict) else {}
-            if not out and os.getenv("BACKTEST_DEBUG"):
-                skip = {"description", "resolution_criteria", "fine_print", "aggregations", "my_forecasts"}
-                post = {k: v for k, v in (q.api_json or {}).items() if k not in ("question", "projects")}
-                logger.info("DEBUG post: " + json.dumps(post, default=str)[:3000])
-                logger.info("DEBUG question: " + json.dumps({k: v for k, v in qj.items() if k not in skip}, default=str)[:3000])
+            if not q.resolution_string:
+                hidden += 1
             logger.info(
                 f"Descarto {q.page_url}: tipo={type(q).__name__} estado={q.state} "
                 f"resolución={q.resolution_string!r} abre={q.open_time} "
@@ -499,6 +496,13 @@ def fetch_questions(
         if resolved_before and rq.resolve_dt.date() >= resolved_before:
             continue
         out.append(rq)
+    if hidden and not out:
+        logger.error(
+            f"Metaculus no muestra el resultado de {hidden} preguntas resueltas. "
+            "Desde marzo de 2026 una cuenta común solo ve resultados de preguntas que "
+            "ella misma pronosticó; para el banco de pruebas hay que pedirle a "
+            "Metaculus más acceso a la API (ver LEEME.md)."
+        )
     out.sort(key=lambda q: q.question_id)
     return out[:n]
 

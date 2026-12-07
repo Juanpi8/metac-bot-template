@@ -114,3 +114,9 @@ puntaje y el costo. Nunca publica nada.
 uv run python backtest.py bajar --n 30          # necesita METACULUS_TOKEN
 uv run python backtest.py correr                # necesita OPENROUTER_API_KEY, gasta centavos
 ```
+
+**Ojo, acceso a los resultados:** desde marzo de 2026 Metaculus solo le muestra a
+una cuenta común el resultado de las preguntas que esa cuenta pronosticó. Para
+bajar preguntas resueltas de otros hay que pedirle a Metaculus más acceso a la
+API (gratis para proyectos de hobby o investigación, se pide por mensaje). Sin
+eso, `bajar` termina con un aviso y 0 preguntas.
