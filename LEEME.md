@@ -69,3 +69,48 @@ uv run python main.py --mode test_questions --max-questions 2   # ensayo real (g
   pueden pasarse unos centavos.
 - Los IDs de los torneos vienen de `forecasting-tools`. Cuando arranque la
   temporada 2027 hay que actualizar ese paquete (y las URLs en `main.py`).
+
+## Banco de pruebas (preguntas ya resueltas)
+
+Sirve para medir si un cambio mejora el bot **antes** de usarlo en el torneo:
+corre el bot sobre preguntas de Metaculus que ya se resolvieron y calcula el
+puntaje y el costo. Nunca publica nada.
+
+**En GitHub:** `Actions → Banco de pruebas (preguntas resueltas) → Run workflow`.
+
+- Sin marcar "Correr el bot": solo baja las preguntas (gratis, alcanza con
+  `METACULUS_TOKEN`) y muestra el puntaje de dos referencias: "siempre 50%" y la
+  comunidad de Metaculus. Sirve para comprobar que todo anda.
+- Marcando "Correr el bot": además las pronostica (gasta créditos de OpenRouter,
+  con el tope que pongas; por defecto US$0,50).
+- El resultado aparece en la página de la corrida y se baja como artifact
+  `backtest-<id>` (incluye las preguntas usadas, para repetir la misma prueba).
+
+**Cómo leer el resultado:**
+
+- **Brier**: error al cuadrado, de 0 a 1. Más bajo es mejor. Decir siempre 50%
+  da 0,25 en las binarias: el bot tiene que dar bastante menos.
+- **Puntaje log** (como el de Metaculus): 0 = adivinar al azar, 100 = acertar con
+  total seguridad. Más alto es mejor; puede ser muy negativo si el bot se equivoca
+  con mucha seguridad.
+- Con 20 o 30 preguntas el resultado tiene mucho ruido: diferencias chicas entre
+  dos versiones no significan nada.
+
+**Cómo evita la trampa (fuga de información):**
+
+- Solo usa preguntas que se abrieron después de la fecha de corte del modelo
+  (lo último que leyó al entrenarse) más 60 días de margen. Las fechas de corte
+  están en `KNOWN_CUTOFFS` (`backtest.py`); si cambiás a un modelo que no está
+  ahí, no corre hasta que se agregue.
+- El bot ve la pregunta como estaba el día que se abrió: sin el resultado, sin la
+  predicción de la comunidad, y creyendo que "hoy" es ese día.
+- Por ahora pronostica sin buscar noticias, porque AskNews no se puede limitar a
+  noticias anteriores a esa fecha.
+- Por ahora solo preguntas binarias y de opción múltiple.
+
+**En tu computadora:**
+
+```bash
+uv run python backtest.py bajar --n 30          # necesita METACULUS_TOKEN
+uv run python backtest.py correr                # necesita OPENROUTER_API_KEY, gasta centavos
+```

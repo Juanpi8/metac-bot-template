@@ -2,7 +2,7 @@ import argparse
 import asyncio
 import logging
 import sys
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Literal, Sequence
 
 import dotenv
@@ -136,6 +136,15 @@ class FallTemplateBot2026(ForecastBot):
     # v0: máximo de preguntas por corrida (None = sin límite). Útil en modo ensayo.
     max_questions: int | None = None
 
+    # Banco de pruebas: fecha "de hoy" que ve el modelo en cada pregunta
+    # (id_of_question -> fecha). Vacío = la fecha real. Así, al pronosticar una
+    # pregunta vieja, el bot cree que está en el día en que se abrió.
+    as_of_dates: dict[int, date] = {}
+
+    def _today_str(self, question: MetaculusQuestion) -> str:
+        as_of = self.as_of_dates.get(question.id_of_question)
+        return (as_of or datetime.now().date()).strftime("%Y-%m-%d")
+
     ##################################### V0: LÍMITES #####################################
 
     async def forecast_questions(
@@ -248,7 +257,7 @@ class FallTemplateBot2026(ForecastBot):
             Your research assistant says:
             {research}
 
-            Today is {datetime.now().strftime("%Y-%m-%d")}.
+            Today is {self._today_str(question)}.
 
             Before answering you write:
             (a) The time left until the outcome to the question is known.
@@ -318,7 +327,7 @@ class FallTemplateBot2026(ForecastBot):
             Your research assistant says:
             {research}
 
-            Today is {datetime.now().strftime("%Y-%m-%d")}.
+            Today is {self._today_str(question)}.
 
             Before answering you write:
             (a) The time left until the outcome to the question is known.
@@ -396,7 +405,7 @@ class FallTemplateBot2026(ForecastBot):
             Your research assistant says:
             {research}
 
-            Today is {datetime.now().strftime("%Y-%m-%d")}.
+            Today is {self._today_str(question)}.
 
             {lower_bound_message}
             {upper_bound_message}
@@ -490,7 +499,7 @@ class FallTemplateBot2026(ForecastBot):
             Your research assistant says:
             {research}
 
-            Today is {datetime.now().strftime("%Y-%m-%d")}.
+            Today is {self._today_str(question)}.
 
             {lower_bound_message}
             {upper_bound_message}
@@ -718,6 +727,40 @@ class FallTemplateBot2026(ForecastBot):
         )
 
 
+def build_bot(
+    config: "bot_v0.V0Config",
+    *,
+    publish: bool,
+    reports_folder: str | None = None,
+) -> FallTemplateBot2026:
+    """Arma el bot con la configuración v0 (lo usan main.py y backtest.py)."""
+    bot = FallTemplateBot2026(
+        research_reports_per_question=1,
+        predictions_per_research_report=config.predictions_per_question,
+        use_research_summary_to_forecast=False,
+        # v0: no resumimos la investigación (ahorra una llamada por pregunta).
+        enable_summarize_research=False,
+        publish_reports_to_metaculus=publish,
+        folder_to_save_reports_to=str(reports_folder or bot_v0.OUTPUT_DIR / "reports"),
+        skip_previously_forecasted_questions=True,
+        extra_metadata_in_explanation=True,
+        llms={
+            "default": GeneralLlm(
+                model=config.model,
+                temperature=0.3,
+                timeout=180,
+                allowed_tries=2,
+            ),
+            "summarizer": GeneralLlm(model=config.parser_model, temperature=0.3),
+            "researcher": config.researcher(),
+            "parser": GeneralLlm(model=config.parser_model, temperature=0.3),
+        },
+    )
+    bot.max_questions = config.max_questions
+    bot.as_of_dates = {}
+    return bot
+
+
 def run(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run the template forecasting bot")
     parser.add_argument(
@@ -757,29 +800,7 @@ def run(argv: list[str] | None = None) -> int:
     )
     bot_v0.register_model_prices([config.model, config.parser_model])
 
-    template_bot = FallTemplateBot2026(
-        research_reports_per_question=1,
-        predictions_per_research_report=config.predictions_per_question,
-        use_research_summary_to_forecast=False,
-        # v0: no resumimos la investigación (ahorra una llamada por pregunta).
-        enable_summarize_research=False,
-        publish_reports_to_metaculus=publish_to_metaculus,
-        folder_to_save_reports_to=str(bot_v0.OUTPUT_DIR / "reports"),
-        skip_previously_forecasted_questions=True,
-        extra_metadata_in_explanation=True,
-        llms={
-            "default": GeneralLlm(
-                model=config.model,
-                temperature=0.3,
-                timeout=180,
-                allowed_tries=2,
-            ),
-            "summarizer": GeneralLlm(model=config.parser_model, temperature=0.3),
-            "researcher": config.researcher(),
-            "parser": GeneralLlm(model=config.parser_model, temperature=0.3),
-        },
-    )
-    template_bot.max_questions = config.max_questions
+    template_bot = build_bot(config, publish=publish_to_metaculus)
 
     # Per-mode tournament URL shown in the summary banner footer. These
     # piggyback on the forecasting_tools SDK constants and need updating

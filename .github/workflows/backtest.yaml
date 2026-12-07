@@ -1,0 +1,69 @@
+name: Banco de pruebas (preguntas resueltas)
+
+# Solo a mano: Actions -> "Banco de pruebas" -> Run workflow.
+# 1) Baja preguntas ya resueltas de Metaculus (gratis, solo METACULUS_TOKEN).
+# 2) Si marcás "correr el bot", las pronostica en modo ensayo y mide puntaje y
+#    costo (gasta créditos de OpenRouter; respeta el tope). Nunca publica nada.
+on:
+  workflow_dispatch:
+    inputs:
+      run_bot:
+        description: "Correr el bot (gasta créditos de OpenRouter). Si no, solo baja preguntas y calcula referencias gratis."
+        type: boolean
+        default: false
+      n_questions:
+        description: "Cuántas preguntas resueltas usar"
+        default: "20"
+      max_cost_usd:
+        description: "Tope de gasto en US$ para esta prueba"
+        default: "0.50"
+      resolved_before:
+        description: "Opcional: solo preguntas resueltas antes de esta fecha (AAAA-MM-DD), para repetir la misma prueba"
+        default: ""
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      METACULUS_TOKEN: ${{ secrets.METACULUS_TOKEN }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      BOT_MODEL: ${{ vars.BOT_MODEL }}
+      BOT_PARSER_MODEL: ${{ vars.BOT_PARSER_MODEL }}
+      BOT_MAX_COST_USD: ${{ inputs.max_cost_usd }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.3.0
+        with:
+          version: "0.13.1"
+      - name: Install dependencies
+        run: uv sync --locked
+      - name: Bajar preguntas resueltas
+        env:
+          RESOLVED_BEFORE: ${{ inputs.resolved_before }}
+          N_QUESTIONS: ${{ inputs.n_questions }}
+        run: |
+          uv run python backtest.py bajar --n "$N_QUESTIONS" \
+            ${RESOLVED_BEFORE:+--hasta "$RESOLVED_BEFORE"}
+      - name: Correr el bot (modo ensayo)
+        if: ${{ inputs.run_bot }}
+        run: uv run python backtest.py correr
+      - name: Guardar preguntas, informes y logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backtest-${{ github.run_id }}
+          path: |
+            bot_output/
+            backtest_data/
+          if-no-files-found: warn
+          retention-days: 90
