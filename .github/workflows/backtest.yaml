@@ -35,7 +35,7 @@ jobs:
       BOT_MODEL: ${{ vars.BOT_MODEL }}
       BOT_PARSER_MODEL: ${{ vars.BOT_PARSER_MODEL }}
       BOT_MAX_COST_USD: ${{ inputs.max_cost_usd }}
-      BACKTEST_DEBUG: ${{ vars.BACKTEST_DEBUG }}
+      BACKTEST_DEBUG: "1"
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
