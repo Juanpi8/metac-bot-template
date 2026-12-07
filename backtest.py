@@ -468,8 +468,18 @@ def fetch_questions(
             api_filter, num_questions=n * 2, error_if_question_target_missed=False
         )
     )
+    client = MetaculusClient()
     out: list[ResolvedQuestion] = []
     for q in raw:
+        if len(out) >= n:
+            break
+        if not q.resolution_string:
+            # La lista de la API a veces no trae el resultado: lo pedimos a la
+            # página de la pregunta (también trae el historial de la comunidad).
+            try:
+                q = client.get_question_by_post_id(q.id_of_post)
+            except Exception as e:
+                logger.warning(f"No pude bajar el detalle de {q.page_url}: {e}")
         rq = from_metaculus_question(q)
         if rq is None:
             qj = q.api_json.get("question", {}) if isinstance(q.api_json, dict) else {}

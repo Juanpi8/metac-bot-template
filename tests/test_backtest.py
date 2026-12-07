@@ -234,3 +234,25 @@ def test_bajar_sin_token_falla(env, monkeypatch):
     monkeypatch.delenv("METACULUS_TOKEN")
     with pytest.raises(SystemExit):
         backtest.run(["bajar"])
+
+
+def test_bajar_pide_el_detalle_si_la_lista_no_trae_el_resultado(env, monkeypatch):
+    opened = datetime(2025, 6, 1, tzinfo=timezone.utc)
+    sin_resultado = _metaculus_resolved(1, None, opened)
+    con_resultado = _metaculus_resolved(1, "no", opened)
+
+    async def fake_get(self, api_filter, num_questions=None, **k):
+        return [sin_resultado]
+
+    pedidas = []
+
+    def fake_detail(self, post_id, *a, **k):
+        pedidas.append(post_id)
+        return con_resultado
+
+    monkeypatch.setattr(MetaculusClient, "get_questions_matching_filter", fake_get)
+    monkeypatch.setattr(MetaculusClient, "get_question_by_post_id", fake_detail)
+    out = env / "preguntas.json"
+    assert backtest.run(["bajar", "--n", "5", "--salida", str(out)]) == 0
+    assert pedidas == [7001]
+    assert [q.resolution for q in backtest.load_dataset(out)] == ["no"]
