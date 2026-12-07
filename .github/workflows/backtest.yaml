@@ -1,7 +1,8 @@
 name: Banco de pruebas (preguntas resueltas)
 
 # Solo a mano: Actions -> "Banco de pruebas" -> Run workflow.
-# 1) Baja preguntas ya resueltas de Metaculus (gratis, solo METACULUS_TOKEN).
+# 1) Baja preguntas ya resueltas (gratis). Por defecto de ForecastBench, que es
+#    pública; Metaculus oculta los resultados a cuentas comunes desde 2026.
 # 2) Si marcás "correr el bot", las pronostica en modo ensayo y mide puntaje y
 #    costo (gasta créditos de OpenRouter; respeta el tope). Nunca publica nada.
 on:
@@ -11,6 +12,11 @@ on:
         description: "Correr el bot (gasta créditos de OpenRouter). Si no, solo baja preguntas y calcula referencias gratis."
         type: boolean
         default: false
+      source:
+        description: "De dónde bajar las preguntas"
+        type: choice
+        options: [forecastbench, metaculus]
+        default: forecastbench
       n_questions:
         description: "Cuántas preguntas resueltas usar"
         default: "20"
@@ -51,8 +57,9 @@ jobs:
         env:
           RESOLVED_BEFORE: ${{ inputs.resolved_before }}
           N_QUESTIONS: ${{ inputs.n_questions }}
+          SOURCE: ${{ inputs.source }}
         run: |
-          uv run python backtest.py bajar --n "$N_QUESTIONS" \
+          uv run python backtest.py bajar --fuente "$SOURCE" --n "$N_QUESTIONS" \
             ${RESOLVED_BEFORE:+--hasta "$RESOLVED_BEFORE"}
       - name: Correr el bot (modo ensayo)
         if: ${{ inputs.run_bot }}

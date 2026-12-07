@@ -4,22 +4,23 @@ se resolvieron y medir qué tan bien le fue (puntaje) y cuánto costó.
 
 Dos pasos:
 
-    # 1) Bajar preguntas resueltas (solo necesita METACULUS_TOKEN, gratis).
+    # 1) Bajar preguntas resueltas (gratis, sin claves; de ForecastBench).
     uv run python backtest.py bajar --n 30
 
     # 2) Correr el bot sobre ellas (necesita OPENROUTER_API_KEY, gasta centavos).
     uv run python backtest.py correr --preguntas backtest_data/preguntas.json
 
 El paso 1 ya calcula el puntaje de dos referencias que no gastan nada:
-"siempre 50%" y la predicción de la comunidad de Metaculus. El bot tiene que
+"siempre 50%" y la comunidad o el mercado en esa fecha. El bot tiene que
 ganarles para que valga la pena.
 
 Cómo se evita la fuga de información (que el bot "sepa" el resultado):
-- Solo se usan preguntas que se ABRIERON después de la fecha de corte del
-  modelo (lo último que el modelo leyó) más un margen. Si el modelo no tiene
+- Solo se usan preguntas cuya fecha de pronóstico (apertura en Metaculus,
+  congelamiento en ForecastBench) es posterior a la fecha de corte del modelo
+  (lo último que el modelo leyó) más un margen. Si el modelo no tiene
   fecha de corte conocida, hay que pasarla con --corte o no corre.
-- El bot ve la pregunta tal como estaba al abrirse: sin resultado, sin
-  predicción de la comunidad, y con "Today is" igual a la fecha de apertura.
+- El bot ve la pregunta sin resultado ni predicción de la comunidad, y con
+  "Today is" igual a esa fecha de pronóstico.
 - No se usa investigación con noticias: el buscador actual (AskNews) no se
   puede limitar a noticias anteriores a la fecha de la pregunta. Cuando
   agreguemos investigación, tiene que respetar esa fecha.
@@ -377,15 +378,15 @@ class BacktestReport:
         if t["con_comunidad"]:
             lines += [
                 "",
-                f"En las {t['con_comunidad']} binarias con predicción de la comunidad: "
-                f"Brier comunidad {_fmt(t['brier_comunidad'])}"
+                f"En las {t['con_comunidad']} binarias con predicción de la comunidad o precio de mercado "
+                f"en esa fecha: Brier comunidad/mercado {_fmt(t['brier_comunidad'])}"
                 + (f" vs bot {_fmt(t['brier_bot_mismas_que_comunidad'])}" if self.bot_ran else "")
                 + ".",
             ]
         if self.rows:
             lines += [
                 "",
-                "| Pregunta | Fecha | Resultado | Bot | Comunidad | Brier bot | Costo US$ |",
+                "| Pregunta | Fecha | Resultado | Bot | Comunidad/mercado | Brier bot | Costo US$ |",
                 "|---|---|---|---|---|---|---|",
             ]
             for r in self.rows:
@@ -468,14 +469,41 @@ def fetch_questions(
             api_filter, num_questions=n * 2, error_if_question_target_missed=False
         )
     )
+    client = MetaculusClient()
     out: list[ResolvedQuestion] = []
+    hidden = 0
     for q in raw:
+        if len(out) >= n:
+            break
+        if not q.resolution_string and hidden < 3 + len(out):
+            # La lista de la API a veces no trae el resultado: lo pedimos a la
+            # página de la pregunta (también trae el historial de la comunidad).
+            try:
+                q = client.get_question_by_post_id(q.id_of_post)
+            except Exception as e:
+                logger.warning(f"No pude bajar el detalle de {q.page_url}: {e}")
         rq = from_metaculus_question(q)
         if rq is None:
+            qj = q.api_json.get("question", {}) if isinstance(q.api_json, dict) else {}
+            if not q.resolution_string:
+                hidden += 1
+            logger.info(
+                f"Descarto {q.page_url}: tipo={type(q).__name__} estado={q.state} "
+                f"resolución={q.resolution_string!r} abre={q.open_time} "
+                f"resuelta={q.actual_resolution_time} "
+                f"claves_api={sorted(k for k in qj if 'resol' in k or 'time' in k)}"
+            )
             continue
         if resolved_before and rq.resolve_dt.date() >= resolved_before:
             continue
         out.append(rq)
+    if hidden and not out:
+        logger.error(
+            f"Metaculus no muestra el resultado de {hidden} preguntas resueltas. "
+            "Desde marzo de 2026 una cuenta común solo ve resultados de preguntas que "
+            "ella misma pronosticó; para el banco de pruebas hay que pedirle a "
+            "Metaculus más acceso a la API (ver LEEME.md)."
+        )
     out.sort(key=lambda q: q.question_id)
     return out[:n]
 
@@ -484,20 +512,29 @@ def cmd_bajar(args: argparse.Namespace) -> int:
     from bot_helpers import _is_real_env
 
     bot_v0.setup_logging(f"bajar_{bot_v0.new_run_id()}")
-    if not _is_real_env("METACULUS_TOKEN"):
-        raise SystemExit("❌  Falta METACULUS_TOKEN para bajar preguntas de Metaculus.")
     config = bot_v0.V0Config.from_env()
     cutoff = model_cutoff(config.model, args.corte)
     opened_after = args.desde or cutoff + timedelta(days=args.margen_dias)
-    questions = fetch_questions(
-        args.n, opened_after, args.hasta, args.torneo, args.min_pronosticadores
-    )
+    if args.fuente == "metaculus":
+        if not _is_real_env("METACULUS_TOKEN"):
+            raise SystemExit("❌  Falta METACULUS_TOKEN para bajar preguntas de Metaculus.")
+        questions = fetch_questions(
+            args.n, opened_after, args.hasta, args.torneo, args.min_pronosticadores
+        )
+    else:
+        import fuente_forecastbench
+
+        questions = fuente_forecastbench.fetch_questions(
+            args.n, opened_after, args.hasta, max_horizon_days=args.max_dias or None
+        )
     meta = {
+        "fuente": args.fuente,
         "bajado": datetime.now(timezone.utc).isoformat(),
         "abiertas_despues_de": opened_after.isoformat(),
         "resueltas_antes_de": args.hasta.isoformat() if args.hasta else None,
         "torneo": args.torneo,
         "min_pronosticadores": args.min_pronosticadores,
+        "max_dias": args.max_dias,
     }
     save_dataset(questions, args.salida, meta)
     logger.info(f"Guardé {len(questions)} preguntas en {args.salida}")
@@ -618,12 +655,18 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("--margen-dias", type=int, default=DEFAULT_MARGIN_DAYS,
                         help="Días de margen después del corte del modelo.")
 
-    b = sub.add_parser("bajar", help="Bajar preguntas resueltas de Metaculus (gratis).")
+    b = sub.add_parser("bajar", help="Bajar preguntas resueltas (gratis).")
     b.add_argument("--n", type=int, default=30, help="Cuántas preguntas bajar.")
+    b.add_argument("--fuente", choices=["forecastbench", "metaculus"], default="forecastbench",
+                   help="De dónde bajar preguntas resueltas. Metaculus oculta los resultados "
+                        "a cuentas comunes desde 2026; ForecastBench es pública y gratis.")
     b.add_argument("--desde", type=_date, default=None,
                    help="Solo preguntas abiertas después de esta fecha (por defecto: corte + margen).")
     b.add_argument("--hasta", type=_date, default=None,
                    help="Solo preguntas resueltas antes de esta fecha (para repetir la misma prueba).")
+    b.add_argument("--max-dias", type=int, default=180,
+                   help="ForecastBench: solo preguntas que se resolvieron hasta N días después "
+                        "de la fecha del pronóstico (0 = sin límite).")
     b.add_argument("--torneo", default=None, help="Slug o id de un torneo (opcional).")
     b.add_argument("--min-pronosticadores", type=int, default=10)
     b.add_argument("--salida", type=Path, default=DEFAULT_DATASET)
