@@ -461,6 +461,7 @@ def fetch_questions(
         num_forecasters_gte=min_forecasters or None,
         allowed_tournaments=[tournament] if tournament else None,
         group_question_mode="exclude",
+        includes_bots_in_aggregates=False if os.getenv("BACKTEST_SIN_BOTS") else None,
         order_by="-open_time",
     )
     raw = asyncio.run(
