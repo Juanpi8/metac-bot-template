@@ -219,7 +219,7 @@ def test_bajar_guarda_preguntas_y_referencias(env, monkeypatch):
 
     monkeypatch.setattr(MetaculusClient, "get_questions_matching_filter", fake_get)
     out = env / "data" / "preguntas.json"
-    assert backtest.run(["bajar", "--n", "10", "--salida", str(out)]) == 0
+    assert backtest.run(["bajar", "--fuente", "metaculus", "--n", "10", "--salida", str(out)]) == 0
 
     assert seen["filter"].allowed_statuses == ["resolved"]
     assert seen["filter"].open_time_gt.date() == date(2024, 7, 30)  # corte + 60 días
@@ -233,7 +233,7 @@ def test_bajar_guarda_preguntas_y_referencias(env, monkeypatch):
 def test_bajar_sin_token_falla(env, monkeypatch):
     monkeypatch.delenv("METACULUS_TOKEN")
     with pytest.raises(SystemExit):
-        backtest.run(["bajar"])
+        backtest.run(["bajar", "--fuente", "metaculus"])
 
 
 def test_bajar_pide_el_detalle_si_la_lista_no_trae_el_resultado(env, monkeypatch):
@@ -253,6 +253,6 @@ def test_bajar_pide_el_detalle_si_la_lista_no_trae_el_resultado(env, monkeypatch
     monkeypatch.setattr(MetaculusClient, "get_questions_matching_filter", fake_get)
     monkeypatch.setattr(MetaculusClient, "get_question_by_post_id", fake_detail)
     out = env / "preguntas.json"
-    assert backtest.run(["bajar", "--n", "5", "--salida", str(out)]) == 0
+    assert backtest.run(["bajar", "--fuente", "metaculus", "--n", "5", "--salida", str(out)]) == 0
     assert pedidas == [7001]
     assert [q.resolution for q in backtest.load_dataset(out)] == ["no"]

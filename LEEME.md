@@ -78,9 +78,9 @@ puntaje y el costo. Nunca publica nada.
 
 **En GitHub:** `Actions → Banco de pruebas (preguntas resueltas) → Run workflow`.
 
-- Sin marcar "Correr el bot": solo baja las preguntas (gratis, alcanza con
-  `METACULUS_TOKEN`) y muestra el puntaje de dos referencias: "siempre 50%" y la
-  comunidad de Metaculus. Sirve para comprobar que todo anda.
+- Sin marcar "Correr el bot": solo baja las preguntas (gratis, sin claves) y
+  muestra el puntaje de dos referencias: "siempre 50%" y la comunidad o el
+  mercado en esa fecha. Sirve para comprobar que todo anda.
 - Marcando "Correr el bot": además las pronostica (gasta créditos de OpenRouter,
   con el tope que pongas; por defecto US$0,50).
 - El resultado aparece en la página de la corrida y se baja como artifact
@@ -98,12 +98,12 @@ puntaje y el costo. Nunca publica nada.
 
 **Cómo evita la trampa (fuga de información):**
 
-- Solo usa preguntas que se abrieron después de la fecha de corte del modelo
-  (lo último que leyó al entrenarse) más 60 días de margen. Las fechas de corte
+- Solo usa preguntas cuya fecha de pronóstico es posterior a la fecha de corte
+  del modelo (lo último que leyó al entrenarse) más 60 días de margen. Las fechas de corte
   están en `KNOWN_CUTOFFS` (`backtest.py`); si cambiás a un modelo que no está
   ahí, no corre hasta que se agregue.
-- El bot ve la pregunta como estaba el día que se abrió: sin el resultado, sin la
-  predicción de la comunidad, y creyendo que "hoy" es ese día.
+- El bot ve la pregunta sin el resultado ni la predicción de la comunidad, y
+  creyendo que "hoy" es el día del pronóstico.
 - Por ahora pronostica sin buscar noticias, porque AskNews no se puede limitar a
   noticias anteriores a esa fecha.
 - Por ahora solo preguntas binarias y de opción múltiple.
@@ -111,12 +111,19 @@ puntaje y el costo. Nunca publica nada.
 **En tu computadora:**
 
 ```bash
-uv run python backtest.py bajar --n 30          # necesita METACULUS_TOKEN
+uv run python backtest.py bajar --n 30          # gratis, sin claves
 uv run python backtest.py correr                # necesita OPENROUTER_API_KEY, gasta centavos
 ```
 
-**Ojo, acceso a los resultados:** desde marzo de 2026 Metaculus solo le muestra a
-una cuenta común el resultado de las preguntas que esa cuenta pronosticó. Para
-bajar preguntas resueltas de otros hay que pedirle a Metaculus más acceso a la
-API (gratis para proyectos de hobby o investigación, se pide por mensaje). Sin
-eso, `bajar` termina con un aviso y 0 preguntas.
+**De dónde salen las preguntas:** por defecto de
+[ForecastBench](https://www.forecastbench.org) (licencia CC BY-SA 4.0), que
+publica cada dos semanas preguntas de Metaculus, Polymarket, Manifold e INFER y
+después cómo se resolvieron. Es pública y gratis. Usamos solo las de sí/no ya
+resueltas que se definieron en menos de 180 días, alternando las cuatro fuentes.
+La referencia "comunidad/mercado" es el precio del mercado o la predicción de la
+comunidad el día de la pregunta: es un rival difícil, parecido a lo que harán
+los mejores bots.
+
+Metaculus directo (`--fuente metaculus`) queda disponible, pero desde marzo de
+2026 solo le muestra a una cuenta común el resultado de las preguntas que esa
+cuenta pronosticó, así que con una cuenta común termina con un aviso y 0 preguntas.
