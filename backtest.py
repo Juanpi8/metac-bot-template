@@ -472,6 +472,13 @@ def fetch_questions(
     for q in raw:
         rq = from_metaculus_question(q)
         if rq is None:
+            qj = q.api_json.get("question", {}) if isinstance(q.api_json, dict) else {}
+            logger.info(
+                f"Descarto {q.page_url}: tipo={type(q).__name__} estado={q.state} "
+                f"resolución={q.resolution_string!r} abre={q.open_time} "
+                f"resuelta={q.actual_resolution_time} "
+                f"claves_api={sorted(k for k in qj if 'resol' in k or 'time' in k)}"
+            )
             continue
         if resolved_before and rq.resolve_dt.date() >= resolved_before:
             continue
